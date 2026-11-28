@@ -4,9 +4,25 @@ Hai màn hình dùng chung một kho yêu cầu, để cho khách dùng thử v�
 
 | File | Ai dùng | Làm gì |
 |---|---|---|
-| `khach.html` | Khách đang lưu trú (điện thoại) | Xác nhận phòng → chọn đổi / nâng hạng / báo sự cố → xem giá công bố, tình trạng còn phòng → gửi → theo dõi tiến độ, chọn phương án, đồng ý |
-| `nhan-vien.html` | Lễ tân (máy tính quầy) | Nhận yêu cầu ngay khi khách gửi → AI phân tích (đặt phòng, phòng trống, phí, chính sách) → lễ tân chọn phương án, sửa nháp, gửi; ca cần duyệt thì chuyển quản lý ca → khách đồng ý → lễ tân hoàn tất |
+| `khach.html` | Khách đang lưu trú (điện thoại) | Xác nhận phòng → chọn đổi / nâng hạng / báo sự cố → xem giá công bố, tình trạng còn phòng → gửi → nhận tin trợ lý, chọn phương án đã được duyệt, đồng ý |
+| `nhan-vien.html` | Lễ tân (máy tính quầy) | Trợ lý tự xử lý yêu cầu ngay khi khách gửi và tự trả lời khách; lễ tân chỉ duyệt ở các khâu quyết định (xem bảng dưới) |
 | `le-tan.html` | Bản trước | Màn hình lễ tân với 6 ca mẫu cố định |
+
+## Trợ lý tự trả lời, người duyệt quyết định
+
+Trang lễ tân chạy trợ lý tự động: khách gửi hoặc trả lời là trợ lý phân tích ngay (luật trong `engine.js`) rồi tự gửi tin cho khách. Tin nào có phòng, phí hoặc xác nhận đổi phòng thì phải có người duyệt trước.
+
+| Tình huống | Trợ lý tự làm | Người quyết |
+|---|---|---|
+| Thiếu mã đặt / số phòng | Hỏi lại khách; khách trả lời thì chạy lại | — |
+| Giả danh, đòi bỏ qua quy trình; hoàn tiền khi chưa rõ đặt phòng | Gửi câu từ chối theo chính sách, đóng yêu cầu | — |
+| Hết phòng, không có phương án | Báo khách theo dữ liệu | — |
+| Có phương án phòng và phí | Báo khách "lễ tân đang xác nhận" | **Lễ tân** chọn phương án, sửa tin, bấm duyệt → trợ lý gửi. Hoặc chuyển quản lý ca, hoặc không duyệt và tự liên hệ khách |
+| Sự cố, xếp sai hạng, xin miễn phí / hoàn tiền | Tự chuyển quản lý ca, báo khách đang chờ | **Quản lý ca** duyệt → trợ lý gửi phương án; không duyệt → trợ lý báo quản lý sẽ liên hệ |
+| Khách đồng ý phương án | Báo khách đã nhận lựa chọn | **Lễ tân** chuyển phòng trong PMS rồi bấm xác nhận đổi → trợ lý báo khách |
+| Khách xin trao đổi trực tiếp | Báo khách lễ tân sẽ liên hệ | **Lễ tân** gọi / lên phòng |
+
+Mục "Cần lễ tân" ở cột trái chỉ hiện yêu cầu đang chờ lễ tân quyết. Tin trợ lý gửi ghi "Trợ lý tự động"; tin kèm phương án ghi rõ lễ tân hay quản lý ca đã duyệt.
 
 ## Chạy
 
@@ -35,7 +51,9 @@ Blueprint dùng model giả để nhóm thử quy trình mà không tốn phí A
 
 ## Giới hạn
 
-- AI chỉ soạn đề xuất; lễ tân bấm gửi thì khách mới thấy. Hệ thống không đổi phòng trong PMS, không thu tiền.
+- Trợ lý tự gửi các tin không cam kết (hỏi lại, từ chối, báo đang chờ, báo đã nhận). Phòng, phí và xác nhận đổi phòng chỉ tới khách sau khi lễ tân hoặc quản lý ca duyệt. Hệ thống không đổi phòng trong PMS, không thu tiền.
+- Trợ lý chạy trong trang lễ tân: chỉ mở **một** tab `nhan-vien.html`, mở nhiều tab có thể gửi trùng tin. Không mở trang lễ tân thì yêu cầu chờ đến khi trang được mở.
+- Hành vi này khác `spec.md` §4, §9 (AI chỉ soạn nháp, không gửi tin cho khách), vì kênh khách tự gửi nằm ngoài lát cắt được chấm.
 - Quyết định của quản lý ca là **mô phỏng** (nút bấm trên trang lễ tân).
 - Kênh khách tự gửi yêu cầu nằm ngoài lát cắt ở `spec.md` §4; đây là bản thử để quan sát người dùng, không phải bản được chấm bằng bộ câu thử.
 - Dữ liệu yêu cầu lưu trong trình duyệt hoặc bộ nhớ máy chủ demo, tắt là mất.

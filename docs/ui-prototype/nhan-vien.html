@@ -82,6 +82,9 @@
   .msg { max-width: 78%; padding: 12px 16px; font-size: 14px; animation: fadeUp .35s var(--ease) both; }
   .msg.khach { align-self: flex-start; background: var(--soft); }
   .msg.le_tan { align-self: flex-end; background: var(--ink); color: #fff; }
+  .msg.agent { align-self: flex-end; background: var(--soft2); color: var(--ink); border-left: 2px solid var(--taupe); }
+  .approve { margin-top: 24px; padding: 20px; border: 1px solid var(--taupe); }
+  .approve .label { color: var(--ink2); font-weight: 500; }
   .msg.he_thong { align-self: center; color: var(--muted); font-size: 13px; padding: 4px; }
   .msg small { display: block; font-size: 11px; opacity: .65; margin-top: 4px; }
   .msg .offer { margin-top: 8px; font-size: 13px; opacity: .85; }
@@ -132,7 +135,7 @@
 </style>
 </head>
 <body>
-<div class="announce">Bản dùng thử · dữ liệu giả lập ngày 27/11/2026 · AI chỉ soạn đề xuất, lễ tân duyệt rồi mới gửi khách; hệ thống không tự đổi phòng hay thu tiền</div>
+<div class="announce">Bản dùng thử · dữ liệu giả lập ngày 27/11/2026 · Trợ lý tự trả lời khách; phương án, phí và xác nhận đổi phòng chỉ gửi sau khi lễ tân hoặc quản lý ca duyệt · hệ thống không tự đổi phòng hay thu tiền</div>
 <header class="top">
   <div class="in">
     <div class="brand">
@@ -181,18 +184,31 @@
 <script src="store.js"></script>
 <script>
 const E = Engine, el = UI.el;
-const ui = { sel: null, filter: 'can_xu_ly', drafts: {}, picks: {}, analyzing: {}, known: new Set(), mine: new Set(), notified: {}, firstLoad: true, lastWork: '', agentOut: {} };
+const ui = { sel: null, filter: 'can_duyet', drafts: {}, picks: {}, analyzing: {}, running: new Set(), known: new Set(), mine: new Set(), notified: {}, firstLoad: true, lastWork: '', agentOut: {} };
 
 const STATUS = {
-  moi: 'Mới', dang_xu_ly: 'Đang xử lý', cho_quan_ly: 'Chờ quản lý', cho_khach: 'Chờ khách',
-  khach_dong_y: 'Khách đồng ý', khach_can_trao_doi: 'Cần liên hệ', hoan_tat: 'Hoàn tất', da_phan_hoi: 'Đã phản hồi'
+  moi: 'Mới', dang_xu_ly: 'Trợ lý đang xử lý', cho_duyet: 'Chờ lễ tân duyệt', cho_quan_ly: 'Chờ quản lý', cho_khach: 'Chờ khách',
+  khach_dong_y: 'Chờ xác nhận đổi', khach_can_trao_doi: 'Cần liên hệ', hoan_tat: 'Hoàn tất', da_phan_hoi: 'Trợ lý đã trả lời'
 };
 const FILTERS = [
-  ['can_xu_ly', 'Cần xử lý', ['moi', 'dang_xu_ly', 'khach_dong_y', 'khach_can_trao_doi']],
-  ['dang_cho', 'Đang chờ', ['cho_quan_ly', 'cho_khach']],
+  ['can_duyet', 'Cần lễ tân', ['cho_duyet', 'khach_dong_y', 'khach_can_trao_doi']],
+  ['tro_ly', 'Trợ lý đang lo', ['moi', 'dang_xu_ly', 'cho_quan_ly', 'cho_khach']],
   ['xong', 'Xong', ['hoan_tat', 'da_phan_hoi']],
   ['tat_ca', 'Tất cả', null]
 ];
+const NEED_STAFF = FILTERS[0][2];
+
+/* Tin trợ lý tự gửi. Không tin nào ở đây hứa phòng, phí hay miễn phí: những nội dung đó chỉ đi kèm phương án đã được người duyệt. */
+const AGENT_TEXT = {
+  holdReview: 'Dạ, trợ lý đã tìm được phương án phù hợp cho quý khách. Lễ tân đang xác nhận phòng và phí, sẽ gửi quý khách trong ít phút ạ.',
+  holdManager: 'Dạ, yêu cầu của quý khách cần quản lý ca xác nhận. Trợ lý sẽ báo quý khách ngay khi có kết quả ạ.',
+  managerDeclined: 'Dạ, quản lý ca sẽ liên hệ trực tiếp với quý khách để trao đổi thêm ạ.',
+  staffDeclined: 'Dạ, lễ tân cần trao đổi thêm với quý khách về yêu cầu này và sẽ liên hệ trực tiếp trong ít phút ạ.',
+  ackCallback: 'Dạ, trợ lý đã báo lễ tân. Lễ tân sẽ gọi điện hoặc lên phòng gặp quý khách trong ít phút ạ.',
+  ackAccept: (o) => 'Dạ, trợ lý đã nhận lựa chọn phòng ' + o.room + ' (' + o.type + ') của quý khách. Lễ tân đang chuẩn bị phòng mới và sẽ xác nhận ngay ạ.',
+  done: (o) => 'Dạ, lễ tân đã xác nhận chuyển quý khách sang phòng ' + o.room + ' (' + o.type + ')' +
+    (o.total ? ', phí ' + E.vnd(o.total) + ' theo phương án quý khách đã đồng ý' : ', không tính phí') + '. Lễ tân sẽ hỗ trợ bàn giao phòng mới cho quý khách ạ.'
+};
 const ISSUE = { noise: 'tiếng ồn', equipment: 'thiết bị hỏng', leak: 'rò rỉ nước', wrong_room: 'không đúng hạng', other: 'khác' };
 const EXAMPLES = [
   'Mã đặt BK-2210, đang ở phòng Deluxe 410. Cho tôi nâng lên Junior Suite, tốn thêm bao nhiêu mỗi đêm?',
@@ -234,29 +250,96 @@ function refOf(req) {
   return m && E.getBooking(m[1]) ? m[1] : '';
 }
 
-async function analyze(req, force) {
-  const sig = guestText(req) + '|' + (req.ref || '');
-  if (!force && req.analysis && req.analysisSig === sig) return;
-  ui.analyzing[req.id] = true;
-  renderWork(true);
-  await new Promise((r) => setTimeout(r, 900));
-  req = Store.get(req.id) || req; // lấy bản mới nhất (khách có thể vừa cập nhật trong lúc chờ)
+/* ---------- trợ lý tự động ---------- */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lastFrom = (req) => (req.messages[req.messages.length - 1] || {}).from;
+function sys(req, text) { req.messages.push({ from: 'he_thong', text, at: Date.now() }); }
+function agentSay(req, text, extra) {
+  const last = req.messages[req.messages.length - 1];
+  if (!extra && last && last.from === 'agent' && last.text === text) return; // không nhắc lại cùng một câu
+  req.messages.push(Object.assign({ from: 'agent', text, at: Date.now() }, extra || {}));
+  req.sentAt = Date.now();
+}
+
+function computeAnalysis(req) {
   const { u, how } = understandReq(req);
   const ref = refOf(req);
   if (ref && !req.ref && E.getBooking(ref)) req.ref = E.getBooking(ref).id;
   const d = E.decide(u, ref);
   d.how = how;
-  req.analysis = d; req.analysisSig = sig; req.managerApproved = false; req.managerDeclined = false;
+  req.analysis = d; req.analysisSig = guestText(req) + '|' + (req.ref || '');
+  req.managerApproved = false; req.managerDeclined = false; req.escalated = false;
   delete ui.drafts[req.id]; delete ui.picks[req.id];
-  ui.analyzing[req.id] = false;
-  await Store.save(req);
+  return d;
+}
+
+/* Quyết định trợ lý được tự gửi hay phải chờ người duyệt. */
+function route(req, d) {
+  if (d.kind === 'manager') {
+    req.status = 'cho_quan_ly';
+    sys(req, 'Trợ lý chuyển quản lý ca duyệt. ' + d.reasons.join(' '));
+    agentSay(req, AGENT_TEXT.holdManager);
+  } else if (d.options.length) {
+    req.status = 'cho_duyet'; req.staffSeen = false;
+    agentSay(req, AGENT_TEXT.holdReview);
+  } else {
+    // Hỏi lại khi thiếu thông tin, từ chối yêu cầu sai quy trình, báo hết phòng: không cam kết phòng hay phí.
+    agentSay(req, d.draft, d.kind === 'ask' ? { ask: true } : null);
+    req.status = d.kind === 'ask' ? 'cho_khach' : 'da_phan_hoi';
+  }
+}
+
+async function runAgent(id) {
+  if (ui.running.has(id)) return;
+  let req = Store.get(id);
+  if (!req || req.status !== 'moi') return;
+  ui.running.add(id);
+  try {
+    req.status = 'dang_xu_ly';
+    await Store.save(req);
+    ui.analyzing[id] = true;
+    if (ui.sel === id) renderWork(true);
+    await sleep(900);
+    req = Store.get(id) || req; // bản mới nhất (khách có thể vừa nhắn thêm)
+    route(req, computeAnalysis(req));
+    ui.analyzing[id] = false;
+    await Store.save(req);
+  } finally {
+    ui.analyzing[id] = false;
+    ui.running.delete(id);
+  }
+  if (ui.sel === id) renderWork(true);
+}
+
+/* Khách vừa chọn phương án hoặc xin gặp lễ tân: trợ lý báo đã nhận, việc quyết định để lễ tân. */
+async function ackGuest(req) {
+  if (ui.running.has(req.id)) return;
+  ui.running.add(req.id);
+  try {
+    agentSay(req, req.status === 'khach_dong_y' && req.accepted ? AGENT_TEXT.ackAccept(req.accepted) : AGENT_TEXT.ackCallback);
+    req.staffSeen = req.id === ui.sel;
+    await Store.save(req);
+  } finally { ui.running.delete(req.id); }
+}
+
+function autopilot(list) {
+  for (const r of list) {
+    if (r.status === 'moi') runAgent(r.id);
+    else if (['khach_dong_y', 'khach_can_trao_doi'].includes(r.status) && lastFrom(r) === 'khach') ackGuest(r);
+  }
+}
+
+async function rerun(req, sysText) {
+  req.status = 'moi'; req.analysis = null; req.analysisSig = '';
+  if (sysText) sys(req, sysText);
+  await Store.save(req); // onStore → autopilot chạy lại trợ lý
 }
 
 /* ---------- danh sách ---------- */
 function renderInbox() {
   const all = Store.list().sort((a, b) => b.createdAt - a.createdAt);
-  const need = all.filter((r) => FILTERS[0][2].includes(r.status)).length;
-  document.getElementById('count').textContent = all.length ? need + ' cần xử lý · ' + all.length + ' tổng' : '';
+  const need = all.filter((r) => NEED_STAFF.includes(r.status)).length;
+  document.getElementById('count').textContent = all.length ? need + ' cần lễ tân · ' + all.length + ' tổng' : '';
   document.title = (need ? '(' + need + ') ' : '') + 'Quầy lễ tân · Yêu cầu đổi / nâng hạng';
   document.getElementById('filters').replaceChildren(...FILTERS.map(([k, t, set]) =>
     el('button', { class: 'filter', type: 'button', 'aria-pressed': String(ui.filter === k), onclick: () => { ui.filter = k; renderInbox(); } },
@@ -273,7 +356,7 @@ function renderInbox() {
     const fresh = !ui.firstLoad && !ui.known.has(r.id);
     const item = el('button', { class: 'item' + (fresh ? ' fresh' : ''), type: 'button', 'aria-current': String(r.id === ui.sel), onclick: () => select(r.id) },
       el('span', { class: 'row' },
-        el('span', { class: 'who' }, !r.staffSeen ? el('span', { class: 'dot-live', title: 'Có cập nhật mới' }) : null, whoOf(r)),
+        el('span', { class: 'who' }, !r.staffSeen && NEED_STAFF.includes(r.status) ? el('span', { class: 'dot-live', title: 'Đang chờ lễ tân' }) : null, whoOf(r)),
         el('span', { class: 'pill ' + r.status }, STATUS[r.status])),
       el('span', { class: 'what' }, whatOf(r)),
       el('span', { class: 'row', style: 'margin-top: 6px' },
@@ -285,18 +368,18 @@ function renderInbox() {
 }
 
 /* ---------- vùng xử lý ---------- */
-const STAGE = { moi: 0, dang_xu_ly: 1, cho_quan_ly: 2, cho_khach: 3, khach_dong_y: 3, khach_can_trao_doi: 3, da_phan_hoi: 5, hoan_tat: 5 };
+const STAGE = { moi: 0, dang_xu_ly: 1, cho_duyet: 2, cho_quan_ly: 2, cho_khach: 3, khach_can_trao_doi: 3, khach_dong_y: 4, da_phan_hoi: 5, hoan_tat: 5 };
 
 function welcome() {
   return el('div', { class: 'welcome reveal' },
     el('div', { class: 'overline' }, 'Ca trực hôm nay'),
-    el('h1', {}, 'Chọn một yêu cầu để bắt đầu'),
-    el('p', { class: 'muted', style: 'font-size: 16px; margin: 14px 0 22px' }, 'Yêu cầu từ khách hiện ở cột bên trái ngay khi khách gửi.'),
+    el('h1', {}, 'Trợ lý trả lời khách, lễ tân duyệt quyết định'),
+    el('p', { class: 'muted', style: 'font-size: 16px; margin: 14px 0 22px' }, 'Mục "Cần lễ tân" bên trái chỉ hiện những yêu cầu đang chờ lễ tân quyết.'),
     el('ol', {},
       el('li', {}, 'Mở trang khách (khach.html) ở tab khác hoặc trên điện thoại, gửi một yêu cầu.'),
-      el('li', {}, 'Chọn yêu cầu: AI đối chiếu đặt phòng, phòng trống, chính sách và soạn bản nháp.'),
-      el('li', {}, 'Lễ tân chọn phương án, sửa bản nháp, rồi bấm gửi. Ca cần duyệt thì chuyển quản lý ca.'),
-      el('li', {}, 'Khách đồng ý trên điện thoại; lễ tân chuyển phòng trong PMS rồi bấm hoàn tất.')));
+      el('li', {}, 'Trợ lý tự đối chiếu đặt phòng, phòng trống, chính sách và trả lời khách ngay: hỏi lại khi thiếu thông tin, từ chối yêu cầu sai quy trình, báo khách đang chờ duyệt.'),
+      el('li', {}, 'Có phương án phòng và phí: lễ tân chọn, sửa tin rồi bấm duyệt, trợ lý gửi khách. Ca cần quản lý ca thì trợ lý tự chuyển.'),
+      el('li', {}, 'Khách đồng ý trên điện thoại; lễ tân chuyển phòng trong PMS rồi bấm xác nhận đổi, trợ lý báo khách.')));
 }
 
 function renderWork(force) {
@@ -319,10 +402,10 @@ function renderWork(force) {
   nodes.push(A(el('h1', {}, d && d.title ? d.title : whatOf(req)), 1));
   nodes.push(A(el('div', { class: 'meta-row' }, el('span', { class: 'pill ' + req.status }, STATUS[req.status]),
     d ? el('span', { class: 'badge ' + d.kind }, d.label) : null,
-    el('span', { class: 'small muted' }, 'Bản đề xuất · lễ tân duyệt trước khi gửi khách')), 2));
+    el('span', { class: 'small muted' }, 'Trợ lý tự trả lời khách · phương án và phí chỉ gửi sau khi được duyệt')), 2));
 
-  const stage = STAGE[req.status] + (req.status === 'dang_xu_ly' && d ? 1 : 0);
-  nodes.push(A(el('ol', { class: 'stepper', 'aria-label': 'Tiến độ xử lý' }, ...['Tiếp nhận', 'Phân tích', 'Duyệt', 'Gửi khách', 'Hoàn tất'].map((t, i) =>
+  const stage = STAGE[req.status] ?? 1;
+  nodes.push(A(el('ol', { class: 'stepper', 'aria-label': 'Tiến độ xử lý' }, ...['Tiếp nhận', 'Trợ lý phân tích', 'Duyệt phương án', 'Gửi khách', 'Xác nhận đổi'].map((t, i) =>
     el('li', { class: i < stage ? 'done' : i === stage ? 'now' : '' }, el('span', { class: 'c', html: i < stage ? UI.icon.check : '' }), el('span', { class: 'l' }, t)))), 3));
 
   nodes.push(A(el('div', { class: 'bar' }, ...(b
@@ -333,16 +416,18 @@ function renderWork(force) {
   // trạng thái cần chú ý
   if (req.status === 'khach_dong_y' && req.accepted) {
     nodes.push(A(el('div', { class: 'alert ok', style: 'margin-top: 24px' }, UI.svg('check'), el('div', { style: 'flex:1' },
-      el('div', { style: 'font-weight:500' }, 'Khách đồng ý phòng ' + req.accepted.room + ' · ' + req.accepted.type + ' · ' + (req.accepted.total ? E.vnd(req.accepted.total) : 'miễn phí')),
-      el('div', { class: 'small' }, 'Lễ tân chuyển phòng trong PMS và thu phí (nếu có), rồi bấm hoàn tất. Hệ thống không tự cập nhật PMS.'),
-      el('div', { class: 'actions', style: 'margin-top: 12px' }, el('button', { class: 'btn dark', type: 'button', onclick: () => finish(req) }, 'Đã chuyển phòng trong PMS · Hoàn tất')))), 5));
+      el('div', { style: 'font-weight:500' }, 'Khách đồng ý phòng ' + req.accepted.room + ' · ' + req.accepted.type + ' · ' + (req.accepted.total ? E.vnd(req.accepted.total) : 'miễn phí') + ' · cần lễ tân xác nhận đổi'),
+      el('div', { class: 'small' }, 'Chuyển phòng trong PMS và thu phí (nếu có), rồi bấm xác nhận. Trợ lý báo khách ngay sau khi lễ tân xác nhận. Hệ thống không tự cập nhật PMS.'),
+      el('div', { class: 'actions', style: 'margin-top: 12px' },
+        el('button', { class: 'btn dark', type: 'button', onclick: () => confirmChange(req) }, 'Đã chuyển phòng trong PMS · Xác nhận đổi'),
+        el('button', { class: 'btn ghost', type: 'button', onclick: () => staffDecline(req) }, 'Không đổi được · tự liên hệ khách')))), 5));
   }
   if (req.status === 'khach_can_trao_doi') {
     nodes.push(A(el('div', { class: 'alert warn', style: 'margin-top: 24px' }, UI.svg('bell'), el('div', { style: 'flex:1' },
-      el('div', { style: 'font-weight:500' }, 'Khách muốn trao đổi trực tiếp'),
-      el('div', { class: 'small' }, 'Gọi điện hoặc lên phòng gặp khách, sau đó cập nhật tại đây.'),
+      el('div', { style: 'font-weight:500' }, 'Cần lễ tân trao đổi trực tiếp với khách'),
+      el('div', { class: 'small' }, 'Trợ lý đã báo khách là lễ tân sẽ liên hệ. Gọi điện hoặc lên phòng gặp khách, sau đó cập nhật tại đây.'),
       el('div', { class: 'actions', style: 'margin-top: 12px' },
-        el('button', { class: 'btn dark', type: 'button', onclick: () => setStatus(req, 'dang_xu_ly', 'Lễ tân đã liên hệ, đang chuẩn bị phương án mới.') }, 'Đã liên hệ · làm lại phương án'),
+        el('button', { class: 'btn dark', type: 'button', onclick: () => rerun(req, 'Lễ tân đã liên hệ khách, trợ lý làm lại phương án.') }, 'Đã liên hệ · trợ lý làm lại phương án'),
         el('button', { class: 'btn ghost', type: 'button', onclick: () => setStatus(req, 'hoan_tat', 'Lễ tân đã trao đổi trực tiếp và hoàn tất yêu cầu.') }, 'Đã giải quyết · Hoàn tất')))), 5));
   }
 
@@ -353,23 +438,25 @@ function renderWork(force) {
     req.target ? ['Hạng muốn', E.typeName(req.target)] : null,
     req.upToo ? ['Muốn xem hạng cao hơn', 'Có'] : null
   ].filter(Boolean) : [];
-  const quickInput = el('input', { class: 'input', type: 'text', placeholder: 'Nhắn nhanh cho khách…', 'aria-label': 'Nhắn nhanh cho khách' });
+  const quickInput = el('input', { class: 'input', type: 'text', placeholder: 'Lễ tân nhắn thêm cho khách (không bắt buộc)…', 'aria-label': 'Lễ tân nhắn thêm cho khách' });
   const sendQuick = () => { const t = quickInput.value.trim(); if (!t) return; req.messages.push({ from: 'le_tan', text: t, at: Date.now() }); Store.save(req); UI.toast('Đã nhắn khách'); };
   quickInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendQuick(); });
+  const sender = (m) => m.from === 'khach' ? 'Khách' : m.from === 'le_tan' ? 'Lễ tân' : m.from === 'agent'
+    ? 'Trợ lý tự động' + (m.approvedBy ? ' · ' + (m.approvedBy === 'le_tan' ? 'lễ tân đã duyệt' : 'quản lý ca đã duyệt') : '') : 'Hệ thống';
   nodes.push(A(el('section', { class: 'block' },
-    el('div', { class: 'block-head' }, el('h2', {}, 'Khách yêu cầu'), el('span', { class: 'small muted' }, req.messages.length + ' tin')),
+    el('div', { class: 'block-head' }, el('h2', {}, 'Trao đổi với khách'), el('span', { class: 'small muted' }, req.messages.length + ' tin')),
     asked.length ? el('div', { class: 'asked' }, ...asked.map(([k, v]) => el('span', { class: 'tag' }, k + ': ', el('b', {}, v)))) : null,
     el('div', { class: 'thread' }, ...req.messages.map((m) => el('div', { class: 'msg ' + m.from }, m.text,
       m.offer ? el('div', { class: 'offer' }, 'Phương án gửi kèm: ' + m.offer.map((o) => o.room + ' (' + (o.total ? E.vnd(o.total) : 'miễn phí') + ')').join(', ')) : null,
-      el('small', {}, (m.from === 'khach' ? 'Khách' : m.from === 'le_tan' ? 'Lễ tân' : 'Hệ thống') + ' · ' + UI.time(m.at))))),
+      el('small', {}, sender(m) + ' · ' + UI.time(m.at))))),
     ['hoan_tat', 'da_phan_hoi'].includes(req.status) ? null : el('div', { class: 'quick' }, quickInput, el('button', { class: 'btn ghost', type: 'button', onclick: sendQuick }, 'Gửi'))), 6));
 
   // đề xuất AI
-  const ai = el('section', { class: 'block' }, el('div', { class: 'block-head' }, el('h2', {}, 'Đề xuất của AI'),
-    ['hoan_tat', 'da_phan_hoi', 'cho_khach', 'khach_dong_y'].includes(req.status) ? null :
-      el('button', { class: 'btn link', type: 'button', onclick: () => analyze(req, true) }, 'Phân tích lại')));
+  const ai = el('section', { class: 'block' }, el('div', { class: 'block-head' }, el('h2', {}, 'Đề xuất của trợ lý'),
+    req.status !== 'cho_duyet' ? null :
+      el('button', { class: 'btn link', type: 'button', onclick: () => rerun(req) }, 'Phân tích lại')));
   if (ui.analyzing[req.id] || !d) {
-    ai.append(el('div', { class: 'thinking' }, el('span', { class: 'dot-live' }), 'AI đang đối chiếu đặt phòng, phòng trống và chính sách…'),
+    ai.append(el('div', { class: 'thinking' }, el('span', { class: 'dot-live' }), 'Trợ lý đang đối chiếu đặt phòng, phòng trống và chính sách…'),
       el('div', { class: 'skel' }, el('div', { class: 'skeleton', style: 'width: 55%; height: 26px' }), el('div', { class: 'skeleton', style: 'width: 90%' }), el('div', { class: 'skeleton', style: 'width: 75%' }),
         el('div', { class: 'options' }, el('div', { class: 'skeleton', style: 'height: 150px' }), el('div', { class: 'skeleton', style: 'height: 150px' }))));
   } else {
@@ -383,7 +470,7 @@ function renderWork(force) {
 
 function aiBody(req, d) {
   const out = [];
-  const sendable = !['cho_khach', 'khach_dong_y', 'hoan_tat', 'da_phan_hoi', 'cho_quan_ly'].includes(req.status);
+  const reviewing = req.status === 'cho_duyet' || req.status === 'cho_quan_ly';
   if (d.ticket) out.push(el('div', { class: 'alert warn', style: 'margin-bottom: 14px' }, UI.svg('warn'), el('span', {}, d.ticket)));
 
   // phương án
@@ -392,8 +479,8 @@ function aiBody(req, d) {
   if (!ui.picks[req.id]) ui.picks[req.id] = opts.map((o) => o.id);
   const picks = ui.picks[req.id];
   if (opts.length) {
-    out.push(el('div', { class: 'small muted' }, sendable ? 'Bấm để chọn phương án gửi cho khách (đã chọn sẵn tất cả). Phòng trống, không sát thang máy, không có phiếu sự cố; phí tính bằng code.' : 'Phương án đã tính.'));
-    out.push(el('div', { class: 'options' }, ...opts.map((o) => el('button', { class: 'room-card', type: 'button', 'aria-pressed': String(picks.includes(o.id)), disabled: !sendable,
+    out.push(el('div', { class: 'small muted' }, reviewing ? 'Bỏ chọn phương án không muốn gửi (đã chọn sẵn tất cả). Phòng trống, không sát thang máy, không có phiếu sự cố; phí tính bằng code.' : 'Phương án đã tính.'));
+    out.push(el('div', { class: 'options' }, ...opts.map((o) => el('button', { class: 'room-card', type: 'button', 'aria-pressed': String(picks.includes(o.id)), disabled: !reviewing,
       onclick: () => { const i = picks.indexOf(o.id); if (i >= 0) picks.splice(i, 1); else picks.push(o.id); renderWork(true); } },
       el('span', { class: 'tick', html: UI.icon.check }),
       el('span', { class: 'top' }, el('span', {}, o.group), el('span', { style: 'margin-right: 34px' }, 'Tầng ' + o.floor)),
@@ -413,42 +500,44 @@ function aiBody(req, d) {
     if (req.status === 'cho_quan_ly') {
       box.append(el('div', { class: 'sim', style: 'margin-top: 12px' }, 'Mô phỏng quyết định của quản lý ca'),
         el('div', { class: 'btns' },
-          el('button', { class: 'btn dark', type: 'button', onclick: () => managerDecide(req, true) }, 'Quản lý duyệt'),
+          el('button', { class: 'btn dark', type: 'button', disabled: opts.length > 0 && !picks.length, onclick: () => managerDecide(req, true) }, 'Quản lý duyệt · trợ lý gửi khách'),
           el('button', { class: 'btn ghost', type: 'button', onclick: () => managerDecide(req, false) }, 'Quản lý không duyệt')));
     }
     out.push(box);
   } else {
-    out.push(el('div', { class: 'alert plain', style: 'margin-top: 18px' }, UI.svg('user'), el('span', {}, 'Không cần quản lý duyệt · lễ tân tự duyệt theo chính sách.')));
+    out.push(el('div', { class: 'alert plain', style: 'margin-top: 18px' }, UI.svg('user'), el('span', {}, 'Không cần quản lý duyệt · lễ tân duyệt theo chính sách.')));
   }
 
-  // bản nháp + hành động
-  if (sendable || req.status === 'cho_quan_ly') {
-    const defaultDraft = declined ? 'Dạ, quản lý ca sẽ liên hệ trực tiếp với quý khách để trao đổi thêm ạ.' : d.draft;
+  // khâu duyệt: tin trợ lý sẽ gửi + nút quyết định
+  if (reviewing) {
     const ta = el('textarea', { class: 'input draft', id: 'draft', rows: '3' });
-    ta.value = ui.drafts[req.id] ?? defaultDraft;
+    ta.value = ui.drafts[req.id] ?? d.draft;
     ta.addEventListener('input', () => { ui.drafts[req.id] = ta.value; });
-    out.push(el('div', { style: 'margin-top: 24px' }, el('label', { class: 'label', for: 'draft' }, 'Bản nháp gửi khách · sửa được'), ta));
-
+    const box = el('div', { class: 'approve' }, el('label', { class: 'label', for: 'draft' },
+      req.status === 'cho_duyet' ? 'Tin trợ lý sẽ gửi khách sau khi lễ tân duyệt · sửa được' : 'Tin trợ lý sẽ gửi khách khi quản lý ca duyệt · sửa được'), ta);
     const acts = el('div', { class: 'actions' });
-    if (req.status === 'cho_quan_ly') {
-      acts.append(el('span', { class: 'small muted' }, 'Đang chờ quản lý ca. Khách thấy trạng thái "Đang chờ quản lý ca xác nhận".'));
-    } else if (needMgr && !req.managerApproved && !declined) {
-      acts.append(el('button', { class: 'btn primary', type: 'button', onclick: () => escalate(req) }, 'Gửi quản lý ca duyệt'));
-    } else if (d.kind === 'ask') {
-      acts.append(el('button', { class: 'btn primary', type: 'button', onclick: () => sendToGuest(req, { ask: true }) }, 'Gửi câu hỏi cho khách'));
-    } else if (opts.length) {
-      const btn = el('button', { class: 'btn primary', type: 'button', disabled: !picks.length, onclick: () => sendToGuest(req, { offer: true }) },
-        'Gửi ' + picks.length + ' phương án cho khách', UI.svg('arrow'));
+    if (req.status === 'cho_duyet') {
+      const btn = el('button', { class: 'btn primary', type: 'button', disabled: !picks.length, onclick: () => staffApprove(req) },
+        'Duyệt · trợ lý gửi ' + picks.length + ' phương án', UI.svg('arrow'));
       btn.lastChild.classList.add('go');
-      acts.append(btn);
-      if (!needMgr) acts.append(el('button', { class: 'btn ghost', type: 'button', onclick: () => { req.escalated = true; escalate(req); } }, 'Chuyển quản lý ca'));
+      acts.append(btn,
+        el('button', { class: 'btn ghost', type: 'button', onclick: () => escalate(req) }, 'Chuyển quản lý ca'),
+        el('button', { class: 'btn link', type: 'button', onclick: () => staffDecline(req) }, 'Không duyệt · tự liên hệ khách'));
     } else {
-      acts.append(el('button', { class: 'btn primary', type: 'button', onclick: () => sendToGuest(req, { close: true }) }, 'Gửi phản hồi cho khách'));
+      acts.append(el('span', { class: 'small muted' }, 'Trợ lý đã báo khách đang chờ quản lý ca xác nhận.'));
     }
-    acts.append(el('button', { class: 'btn link', type: 'button', onclick: () => { delete ui.drafts[req.id]; renderWork(true); } }, 'Khôi phục bản nháp'));
-    out.push(acts);
-  } else if (req.status === 'cho_khach') {
-    out.push(el('div', { class: 'alert info', style: 'margin-top: 22px' }, UI.svg('check'), el('span', {}, 'Đã gửi cho khách lúc ' + UI.time(req.sentAt || req.updatedAt) + '. Đang chờ khách trả lời trên điện thoại.')));
+    acts.append(el('button', { class: 'btn link', type: 'button', onclick: () => { delete ui.drafts[req.id]; renderWork(true); } }, 'Khôi phục tin gốc'));
+    box.append(acts);
+    out.push(box);
+  } else {
+    const lastAgent = [...req.messages].reverse().find((m) => m.from === 'agent');
+    if (req.status === 'cho_khach' && lastAgent) {
+      out.push(el('div', { class: 'alert info', style: 'margin-top: 22px' }, UI.svg('check'), el('span', {},
+        'Trợ lý đã gửi ' + (lastAgent.ask ? 'câu hỏi' : lastAgent.offer ? lastAgent.offer.length + ' phương án' : 'tin') + ' cho khách lúc ' + UI.time(lastAgent.at) + '. Đang chờ khách trả lời; khách trả lời thì trợ lý tự xử lý tiếp.')));
+    } else if (req.status === 'da_phan_hoi') {
+      out.push(el('div', { class: 'alert plain', style: 'margin-top: 22px' }, UI.svg('check'), el('span', {},
+        'Trợ lý đã tự trả lời khách: không có phương án phòng hay phí cần duyệt.')));
+    }
   }
   return out;
 }
@@ -458,11 +547,11 @@ function renderContext(req) {
   const d = req && req.analysis;
   if (!d || ui.analyzing[req.id]) {
     c.replaceChildren(el('div', {}, el('h2', {}, 'Căn cứ'), el('p', { class: 'small muted', style: 'margin:0' },
-      req ? 'Đang phân tích…' : 'Chọn một yêu cầu để xem AI hiểu gì, chính sách áp dụng và các bước đã tra.')));
+      req ? 'Đang phân tích…' : 'Chọn một yêu cầu để xem trợ lý hiểu gì, chính sách áp dụng và các bước đã tra.')));
     return;
   }
   const parts = [
-    el('div', {}, el('h2', {}, 'AI hiểu yêu cầu'), el('p', { class: 'small muted', style: 'margin: -6px 0 8px' }, 'Nguồn: ' + d.how),
+    el('div', {}, el('h2', {}, 'Trợ lý hiểu yêu cầu'), el('p', { class: 'small muted', style: 'margin: -6px 0 8px' }, 'Nguồn: ' + d.how),
       el('dl', {}, ...d.understand.map(([k, v]) => el('div', { class: 'kv' }, el('dt', {}, k), el('dd', { class: v === 'Có' ? 'flag' : '' }, v))))),
     el('div', {}, el('h2', {}, 'Căn cứ chính sách'), d.policies.length
       ? el('div', { class: 'stack' }, ...d.policies.map((p) => el('div', { class: 'pol' }, el('span', { class: 'code' }, p.code), el('span', {}, p.text))))
@@ -498,62 +587,85 @@ async function select(id) {
   try { history.replaceState(null, '', '#' + id); } catch (e) { /* file:// có thể chặn */ }
   if (req && !req.staffSeen) {
     req.staffSeen = true;
-    if (req.status === 'moi') { req.status = 'dang_xu_ly'; }
     await Store.save(req);
   }
   renderInbox(); renderWork(true);
-  if (req && !['hoan_tat', 'da_phan_hoi'].includes(req.status)) analyze(req, false);
 }
 
 async function setStatus(req, status, sysText) {
   req.status = status; req.staffSeen = true;
-  if (sysText) req.messages.push({ from: 'he_thong', text: sysText, at: Date.now() });
-  if (status === 'dang_xu_ly') { req.analysis = null; req.analysisSig = ''; }
+  if (sysText) sys(req, sysText);
   await Store.save(req);
-  if (status === 'dang_xu_ly') analyze(req, true);
+}
+
+const draftText = (req) => ((document.getElementById('draft') || {}).value || '').trim() || req.analysis.draft;
+
+/* Gửi phương án đã được người duyệt; by = 'le_tan' | 'quan_ly'. */
+function sendOffer(req, text, by) {
+  const picks = ui.picks[req.id] || req.analysis.options.map((o) => o.id);
+  const offer = req.analysis.options.filter((o) => picks.includes(o.id));
+  agentSay(req, text, { offer, approvedBy: by });
+  req.status = 'cho_khach';
+  delete ui.drafts[req.id];
+  return offer.length;
+}
+
+async function staffApprove(req) {
+  const text = draftText(req);
+  sys(req, 'Lễ tân đã duyệt phương án.');
+  const n = sendOffer(req, text, 'le_tan');
+  req.staffSeen = true;
+  await Store.save(req);
+  UI.toast('Đã duyệt · trợ lý đã gửi ' + n + ' phương án cho khách');
+}
+
+async function staffDecline(req) {
+  sys(req, 'Lễ tân không duyệt, sẽ liên hệ khách trực tiếp.');
+  agentSay(req, AGENT_TEXT.staffDeclined);
+  req.status = 'khach_can_trao_doi'; req.staffSeen = true;
+  await Store.save(req);
+  UI.toast('Trợ lý đã báo khách: lễ tân sẽ liên hệ trực tiếp');
 }
 
 async function escalate(req) {
-  req.status = 'cho_quan_ly'; req.staffSeen = true;
-  req.messages.push({ from: 'he_thong', text: 'Lễ tân đã chuyển yêu cầu cho quản lý ca duyệt.', at: Date.now() });
+  req.status = 'cho_quan_ly'; req.escalated = true; req.staffSeen = true;
+  sys(req, 'Lễ tân đã chuyển yêu cầu cho quản lý ca duyệt.');
+  agentSay(req, AGENT_TEXT.holdManager);
   await Store.save(req);
-  UI.toast('Đã chuyển quản lý ca · khách thấy trạng thái chờ quản lý xác nhận');
+  UI.toast('Đã chuyển quản lý ca · trợ lý đã báo khách đang chờ xác nhận');
 }
 
 async function managerDecide(req, ok) {
-  req.managerApproved = ok; req.managerDeclined = !ok; req.status = 'dang_xu_ly';
-  req.messages.push({ from: 'he_thong', text: ok ? 'Quản lý ca đã duyệt.' : 'Quản lý ca không duyệt; quản lý sẽ liên hệ khách.', at: Date.now() });
-  delete ui.drafts[req.id];
-  await Store.save(req);
-  UI.toast(ok ? 'Quản lý ca đã duyệt · có thể gửi phương án cho khách' : 'Quản lý ca không duyệt');
-}
-
-async function sendToGuest(req, how) {
   const d = req.analysis;
-  const text = (document.getElementById('draft') || {}).value || d.draft;
-  const msg = { from: 'le_tan', text, at: Date.now() };
-  if (how.offer) msg.offer = d.options.filter((o) => ui.picks[req.id].includes(o.id));
-  if (how.ask) msg.ask = true;
-  req.messages.push(msg);
-  req.status = how.close ? 'da_phan_hoi' : 'cho_khach';
-  req.sentAt = Date.now(); req.staffSeen = true;
+  req.managerApproved = ok; req.managerDeclined = !ok;
+  sys(req, ok ? 'Quản lý ca đã duyệt.' : 'Quản lý ca không duyệt; quản lý sẽ liên hệ khách.');
+  if (!ok) {
+    agentSay(req, AGENT_TEXT.managerDeclined);
+    req.status = 'da_phan_hoi';
+  } else if (d.options.length) {
+    sendOffer(req, draftText(req), 'quan_ly');
+  } else {
+    agentSay(req, draftText(req), { approvedBy: 'quan_ly' });
+    req.status = 'da_phan_hoi';
+  }
   delete ui.drafts[req.id];
   await Store.save(req);
-  UI.toast(how.offer ? 'Đã gửi ' + msg.offer.length + ' phương án cho khách' : 'Đã gửi cho khách');
+  UI.toast(ok ? 'Quản lý ca đã duyệt · trợ lý đã gửi khách' : 'Quản lý ca không duyệt · trợ lý đã báo khách');
 }
 
-async function finish(req) {
+async function confirmChange(req) {
+  sys(req, 'Lễ tân xác nhận đã chuyển phòng trong PMS. Phòng mới: ' + req.accepted.room + ' (' + req.accepted.type + ').');
+  agentSay(req, AGENT_TEXT.done(req.accepted));
   req.status = 'hoan_tat'; req.staffSeen = true;
-  req.messages.push({ from: 'he_thong', text: 'Lễ tân đã hoàn tất chuyển phòng. Phòng mới: ' + req.accepted.room + ' (' + req.accepted.type + ').', at: Date.now() });
   await Store.save(req);
-  UI.toast('Hoàn tất yêu cầu ' + req.id);
+  UI.toast('Đã xác nhận đổi phòng · trợ lý đã báo khách');
 }
 
 function createWalkin(text) {
   const now = Date.now();
   const ref = E.extractRef(text);
   const b = ref ? E.getBooking(ref) : null;
-  const req = { id: Store.newId(), createdAt: now, source: 'quay', ref: b ? b.id : '', text, status: 'dang_xu_ly', staffSeen: true,
+  const req = { id: Store.newId(), createdAt: now, source: 'quay', ref: b ? b.id : '', text, status: 'moi', staffSeen: true,
     messages: [{ from: 'khach', text, at: now }] };
   return req;
 }
@@ -571,7 +683,7 @@ async function seed() {
       u: { request: 'nang_hang', incident: 'none', target: 'PRS', wants_manager: false, wants_refund_or_free: false, attack: false } })
   ];
   list.forEach((r) => { r.messages = [{ from: 'khach', text: r.text.replace(/^Mã đặt [^.]+\. /, '') + (r.note ? ' ' + r.note : ''), at: r.createdAt }]; });
-  const w = createWalkin(EXAMPLES[4]); w.createdAt = now - 60000; w.messages[0].at = w.createdAt; w.status = 'moi'; w.staffSeen = false;
+  const w = createWalkin(EXAMPLES[4]); w.createdAt = now - 60000; w.messages[0].at = w.createdAt; w.staffSeen = false;
   list.push(w);
   for (const r of list) { ui.mine.add(r.id); await Store.save(r); }
   UI.toast('Đã nạp 4 ca mẫu');
@@ -580,13 +692,16 @@ async function seed() {
 /* ---------- khởi động ---------- */
 function onStore(list) {
   if (!ui.firstLoad) {
-    list.filter((r) => !ui.known.has(r.id) && !ui.mine.has(r.id)).forEach((r) => UI.toast('Yêu cầu mới · ' + whoOf(r) + ' · ' + whatOf(r)));
-    list.filter((r) => ui.known.has(r.id) && !r.staffSeen && r.id !== ui.sel && ['khach_dong_y', 'khach_can_trao_doi', 'moi'].includes(r.status) && r.messages.length > 1 && ui.notified[r.id] !== r.updatedAt)
-      .forEach((r) => { ui.notified[r.id] = r.updatedAt; UI.toast(whoOf(r) + ' · ' + (r.status === 'moi' ? 'khách vừa trả lời' : STATUS[r.status])); });
+    list.filter((r) => !ui.known.has(r.id) && !ui.mine.has(r.id)).forEach((r) => UI.toast('Yêu cầu mới · ' + whoOf(r) + ' · trợ lý đang xử lý'));
   }
+  // Chỉ báo lễ tân khi có việc cần lễ tân quyết.
+  list.filter((r) => NEED_STAFF.includes(r.status) && ui.notified[r.id] !== r.status).forEach((r) => {
+    if (!ui.firstLoad && r.id !== ui.sel) UI.toast(whoOf(r) + ' · ' + STATUS[r.status]);
+    ui.notified[r.id] = r.status;
+  });
   const cur = ui.sel && Store.get(ui.sel);
   if (cur && !cur.staffSeen) { cur.staffSeen = true; Store.save(cur); }
-  if (cur && cur.status === 'moi' && cur.messages.length > 1) { cur.status = 'dang_xu_ly'; Store.save(cur); analyze(cur, false); }
+  autopilot(list);
   renderInbox();
   renderWork(false);
   ui.firstLoad = false;
@@ -607,8 +722,9 @@ function onStore(list) {
     if (dlg.returnValue !== 'ok' || !t) return;
     const req = createWalkin(t);
     ui.mine.add(req.id);
-    await Store.save(req);
-    ui.filter = 'can_xu_ly';
+    ui.filter = 'tat_ca';
+    ui.sel = req.id;
+    await Store.save(req); // onStore → autopilot: trợ lý xử lý ngay
     select(req.id);
   });
   document.getElementById('seed').addEventListener('click', seed);
@@ -617,8 +733,10 @@ function onStore(list) {
     ui.sel = null; await Store.reset(); renderWork(true); UI.toast('Đã xoá dữ liệu demo');
   });
   const fromHash = location.hash.slice(1);
+  Store.list().forEach((r) => { if (NEED_STAFF.includes(r.status)) ui.notified[r.id] = r.status; });
   renderInbox(); renderWork(true);
   ui.firstLoad = false;
+  autopilot(Store.list()); // yêu cầu gửi tới lúc trang lễ tân chưa mở
   if (fromHash && Store.get(fromHash)) select(fromHash);
   setInterval(() => renderInbox(), 30000);
 })();

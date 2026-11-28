@@ -54,6 +54,7 @@ textarea.input { resize: vertical; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; font-weight: 500; letter-spacing: .04em; white-space: nowrap; }
 .pill.moi { background: var(--ink); color: #fff; }
 .pill.dang_xu_ly { background: var(--soft2); color: var(--ink2); }
+.pill.cho_duyet { background: var(--taupe); color: #fff; }
 .pill.cho_quan_ly { background: var(--warn-bg); color: var(--warn-ink); }
 .pill.cho_khach { background: var(--info-bg); color: var(--info-ink); }
 .pill.khach_dong_y { background: var(--ok-bg); color: var(--ok-ink); }
